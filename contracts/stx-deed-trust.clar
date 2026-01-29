@@ -182,3 +182,47 @@
     )
   )
 )
+
+;; Public function to register new document in authentication registry
+(define-public (register-new-document
+    (document-identifier (buff 32))
+    (document-hash (buff 32))
+    (metadata-description (string-utf8 256))
+  )
+  (begin
+    (asserts! (is-valid-hash-length document-identifier) ERR-INVALID-DOCUMENT-ID)
+    (asserts! (is-valid-hash-length document-hash) ERR-INVALID-HASH-FORMAT)
+    (asserts! (is-valid-metadata-format metadata-description)
+      ERR-INVALID-METADATA
+    )
+
+    (let (
+        (id-validation-result (perform-document-id-validation document-identifier))
+        (hash-validation-result (validate-content-hash document-hash))
+        (metadata-validation-result (perform-metadata-validation metadata-description))
+      )
+      (match id-validation-result
+        validated-document-id (match hash-validation-result
+          validated-content-hash (match metadata-validation-result
+            validated-metadata (match (map-get? document-authentication-registry { document-identifier: validated-document-id })
+              existing-document ERR-DOCUMENT-ALREADY-EXISTS
+              (ok (map-set document-authentication-registry { document-identifier: validated-document-id } {
+                original-registrant: tx-sender,
+                content-hash: validated-content-hash,
+                registration-timestamp: stacks-block-height,
+                verification-status: verification-status-pending,
+                assigned-verifier: none,
+                descriptive-metadata: validated-metadata,
+                revision-number: u1,
+                modification-locked: false,
+              }))
+            )
+            validation-error (err validation-error)
+          )
+          validation-error (err validation-error)
+        )
+        validation-error (err validation-error)
+      )
+    )
+  )
+)
