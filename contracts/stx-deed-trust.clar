@@ -51,3 +51,45 @@
   revision-number: u0,
   modification-locked: false,
 })
+
+;; Utility function to validate principal addresses
+
+;; Comprehensive document identifier validation
+(define-private (validate-document-identifier (document-id (buff 32)))
+  (if (is-valid-hash-length document-id)
+    (ok document-id)
+    ERR-INVALID-DOCUMENT-ID
+  )
+)
+
+;; Comprehensive content hash validation
+(define-private (validate-content-hash (hash-value (buff 32)))
+  (if (is-valid-hash-length hash-value)
+    (ok hash-value)
+    ERR-INVALID-HASH-FORMAT
+  )
+)
+
+;; Comprehensive metadata validation
+(define-private (validate-metadata-content (metadata-string (string-utf8 256)))
+  (if (is-valid-metadata-format metadata-string)
+    (ok metadata-string)
+    ERR-INVALID-METADATA
+  )
+)
+
+;; Enhanced document identifier validation with assertions
+(define-private (perform-document-id-validation (document-id (buff 32)))
+  (begin
+    (asserts! (is-valid-hash-length document-id) ERR-INVALID-DOCUMENT-ID)
+    (validate-document-identifier document-id)
+  )
+)
+
+;; Enhanced metadata validation with assertions
+(define-private (perform-metadata-validation (metadata-input (string-utf8 256)))
+  (begin
+    (asserts! (is-valid-metadata-format metadata-input) ERR-INVALID-METADATA)
+    (validate-metadata-content metadata-input)
+  )
+)
