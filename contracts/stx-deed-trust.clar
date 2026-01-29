@@ -52,6 +52,46 @@
   modification-locked: false,
 })
 
+;; Main registry for storing authenticated documents
+(define-map document-authentication-registry
+  { document-identifier: (buff 32) }
+  {
+    original-registrant: principal,
+    content-hash: (buff 32),
+    registration-timestamp: uint,
+    verification-status: (string-ascii 20),
+    assigned-verifier: (optional principal),
+    descriptive-metadata: (string-utf8 256),
+    revision-number: uint,
+    modification-locked: bool,
+  }
+)
+
+;; Access control matrix for verifier permissions
+(define-map verifier-permission-registry
+  {
+    document-identifier: (buff 32),
+    verifier-principal: principal,
+  }
+  {
+    read-access-granted: bool,
+    verification-authority-granted: bool,
+  }
+)
+
+;; Utility function to validate hash buffer length
+(define-private (is-valid-hash-length (hash-buffer (buff 32)))
+  (is-eq (len hash-buffer) required-hash-byte-length)
+)
+
+;; Utility function to validate metadata string constraints
+(define-private (is-valid-metadata-format (metadata-content (string-utf8 256)))
+  (and
+    (<= (len metadata-content) maximum-metadata-character-limit)
+    (> (len metadata-content) u0)
+  )
+)
+
 ;; Utility function to validate principal addresses
 
 ;; Comprehensive document identifier validation
@@ -183,43 +223,58 @@
   )
 )
 
-;; Public function to register new document in authentication registry
-(define-public (register-new-document
+;; Public function to update existing document version
+(define-public (update-document-revision
     (document-identifier (buff 32))
-    (document-hash (buff 32))
-    (metadata-description (string-utf8 256))
+    (new-document-hash (buff 32))
+    (updated-metadata (string-utf8 256))
   )
   (begin
     (asserts! (is-valid-hash-length document-identifier) ERR-INVALID-DOCUMENT-ID)
-    (asserts! (is-valid-hash-length document-hash) ERR-INVALID-HASH-FORMAT)
-    (asserts! (is-valid-metadata-format metadata-description)
-      ERR-INVALID-METADATA
-    )
+    (asserts! (is-valid-hash-length new-document-hash) ERR-INVALID-HASH-FORMAT)
+    (asserts! (is-valid-metadata-format updated-metadata) ERR-INVALID-METADATA)
 
     (let (
         (id-validation-result (perform-document-id-validation document-identifier))
-        (hash-validation-result (validate-content-hash document-hash))
-        (metadata-validation-result (perform-metadata-validation metadata-description))
+        (hash-validation-result (validate-content-hash new-document-hash))
+        (metadata-validation-result (perform-metadata-validation updated-metadata))
       )
       (match id-validation-result
-        validated-document-id (match hash-validation-result
-          validated-content-hash (match metadata-validation-result
-            validated-metadata (match (map-get? document-authentication-registry { document-identifier: validated-document-id })
-              existing-document ERR-DOCUMENT-ALREADY-EXISTS
-              (ok (map-set document-authentication-registry { document-identifier: validated-document-id } {
-                original-registrant: tx-sender,
-                content-hash: validated-content-hash,
-                registration-timestamp: stacks-block-height,
-                verification-status: verification-status-pending,
-                assigned-verifier: none,
-                descriptive-metadata: validated-metadata,
-                revision-number: u1,
-                modification-locked: false,
-              }))
-            )
-            validation-error (err validation-error)
+        validated-document-id (begin
+          (asserts!
+            (is-some (map-get? document-authentication-registry { document-identifier: validated-document-id }))
+            ERR-DOCUMENT-NOT-FOUND
           )
-          validation-error (err validation-error)
+          (let ((current-document-record (unwrap-panic (map-get? document-authentication-registry { document-identifier: validated-document-id }))))
+            (match hash-validation-result
+              validated-new-hash (match metadata-validation-result
+                validated-updated-metadata (begin
+                  (asserts!
+                    (is-eq (get original-registrant current-document-record)
+                      tx-sender
+                    )
+                    ERR-UNAUTHORIZED-ACCESS
+                  )
+                  (asserts!
+                    (not (get modification-locked current-document-record))
+                    ERR-VERIFICATION-ALREADY-COMPLETED
+                  )
+                  (ok (map-set document-authentication-registry { document-identifier: validated-document-id }
+                    (merge current-document-record {
+                      content-hash: validated-new-hash,
+                      descriptive-metadata: validated-updated-metadata,
+                      registration-timestamp: stacks-block-height,
+                      revision-number: (+ (get revision-number current-document-record) u1),
+                      verification-status: verification-status-pending,
+                      modification-locked: false,
+                    })
+                  ))
+                )
+                validation-error (err validation-error)
+              )
+              validation-error (err validation-error)
+            )
+          )
         )
         validation-error (err validation-error)
       )
