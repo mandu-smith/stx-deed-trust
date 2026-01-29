@@ -93,3 +93,48 @@
     (validate-metadata-content metadata-input)
   )
 )
+
+;; Secure document record retrieval function
+(define-private (get-document-record (document-id (buff 32)))
+  (begin
+    (asserts! (is-valid-hash-length document-id) ERR-INVALID-DOCUMENT-ID)
+    (let ((validation-result (validate-document-identifier document-id)))
+      (match validation-result
+        validated-id (match (map-get? document-authentication-registry { document-identifier: validated-id })
+          document-record (ok document-record)
+          ERR-DOCUMENT-NOT-FOUND
+        )
+        validation-error (err validation-error)
+      )
+    )
+  )
+)
+
+;; Document ownership verification function
+(define-private (confirm-document-ownership
+    (document-id (buff 32))
+    (requesting-user principal)
+  )
+  (match (get-document-record document-id)
+    document-record (ok (is-eq (get original-registrant document-record) requesting-user))
+    error-response (err error-response)
+  )
+)
+
+;; Read-only function to retrieve document information
+(define-read-only (get-document-details (document-id (buff 32)))
+  (begin
+    (asserts! (is-valid-hash-length document-id) ERR-INVALID-DOCUMENT-ID)
+    (get-document-record document-id)
+  )
+)
+
+;; Read-only function to check verifier authorization status
+
+;; Read-only function to verify if document exists in registry
+(define-read-only (check-document-exists (document-id (buff 32)))
+  (begin
+    (asserts! (is-valid-hash-length document-id) ERR-INVALID-DOCUMENT-ID)
+    (ok (is-some (map-get? document-authentication-registry { document-identifier: document-id })))
+  )
+)
